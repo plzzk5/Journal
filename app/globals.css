@@ -1,0 +1,114 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-paper-0: #faf6ef;
+  --color-paper-1: #f3ece0;
+  --color-paper-2: #e8dfd0;
+  --color-ink: #2c2824;
+  --color-ink-muted: #5c554c;
+  --color-ink-faint: #8a8278;
+  --color-accent: #c49a6c;
+  --color-line: rgba(44, 40, 36, 0.1);
+  --radius-card: 1rem;
+  --shadow-paper: 0 4px 20px rgba(44, 40, 36, 0.07);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-paper-0 font-sans text-ink antialiased;
+    background-image: radial-gradient(rgba(44, 40, 36, 0.04) 1px, transparent 0);
+    background-size: 12px 12px;
+  }
+  ::selection {
+    background: rgba(196, 154, 108, 0.35);
+  }
+}
+
+@layer utilities {
+  .md-root :where(h1, h2, h3) {
+    @apply font-serif text-ink;
+    font-weight: 600;
+    line-height: 1.35;
+    margin-top: 1.25rem;
+    margin-bottom: 0.5rem;
+  }
+  .md-root h1 {
+    font-size: 1.5rem;
+  }
+  .md-root h2 {
+    font-size: 1.25rem;
+  }
+  .md-root h3 {
+    font-size: 1.1rem;
+  }
+  .md-root :where(p, ul, ol) {
+    margin-top: 0.65rem;
+    margin-bottom: 0.65rem;
+    color: var(--color-ink-muted);
+  }
+  .md-root ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+  .md-root ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+  }
+  .md-root a {
+    color: var(--color-accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .md-root code {
+    font-size: 0.875em;
+    background: var(--color-paper-2);
+    padding: 0.1em 0.35em;
+    border-radius: 0.25rem;
+  }
+  .md-root pre {
+    margin-top: 0.75rem;
+    overflow: auto;
+    border-radius: var(--radius-card);
+    background: var(--color-paper-2);
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+  }
+  .md-root pre code {
+    background: transparent;
+    padding: 0;
+  }
+  .md-root blockquote {
+    margin: 0.75rem 0;
+    padding-left: 0.75rem;
+    border-left: 3px solid rgba(196, 154, 108, 0.55);
+    color: var(--color-ink-muted);
+  }
+  .md-root hr {
+    margin: 1.25rem 0;
+    border: 0;
+    border-top: 1px solid var(--color-line);
+  }
+  .field-input {
+    @apply w-full rounded-lg border border-line bg-paper-0/90 px-3 py-2 text-sm text-ink outline-none ring-accent/25 focus:ring-2;
+  }
+  .paper-card {
+    @apply rounded-card border border-line bg-paper-1 shadow-paper;
+  }
+  .tape-top {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(232, 200, 160, 0.65) 12%,
+      rgba(220, 188, 148, 0.55) 88%,
+      transparent 100%
+    );
+    height: 10px;
+    border-radius: 2px;
+    opacity: 0.85;
+  }
+}
