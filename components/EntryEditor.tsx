@@ -5,8 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { EntryDetail, EntryTemplate } from "@/lib/types";
 import { MarkdownBody } from "./MarkdownBody";
 import { MoodColorPicker } from "./MoodColorPicker";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
+type ViewMode = "edit" | "preview" | "split";
+
+const DAILY_GOAL = 200;
 
 function snap(
   title: string,
@@ -30,6 +34,21 @@ const templates: { value: EntryTemplate; label: string; hint: string }[] = [
   { value: "note", label: "短随感", hint: "金句、灵感、几句就够" },
 ];
 
+const TOOLBAR_ITEMS = [
+  { icon: "B", label: "加粗", syntax: "**", wrap: true, hint: "Ctrl+B" },
+  { icon: "I", label: "斜体", syntax: "*", wrap: true, hint: "Ctrl+I" },
+  { icon: "S", label: "删除线", syntax: "~~", wrap: true },
+  { type: "divider" },
+  { icon: "H", label: "标题", syntax: "## " },
+  { icon: "❝", label: "引用", syntax: "> " },
+  { icon: "•", label: "列表", syntax: "- " },
+  { icon: "1.", label: "数字列表", syntax: "1. " },
+  { type: "divider" },
+  { icon: "🔗", label: "链接", syntax: "[](url)", hint: "选中文字后点击" },
+  { icon: "``", label: "代码", syntax: "`", wrap: true },
+  { icon: "—", label: "分割线", syntax: "\n---\n" },
+] as const;
+
 export function EntryEditor({ initial }: { initial: EntryDetail }) {
   const router = useRouter();
   const [title, setTitle] = useState(initial.title);
@@ -39,9 +58,11 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
   const [location, setLocation] = useState(initial.location);
   const [template, setTemplate] = useState<EntryTemplate>(initial.template);
   const [diaryDate, setDiaryDate] = useState(initial.diaryDate);
-  const [tab, setTab] = useState<"edit" | "preview">("edit");
+  const [viewMode, setViewMode] = useState<ViewMode>("split");
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [focusMode, setFocusMode] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const lastSaved = useRef(
     snap(
@@ -65,7 +86,8 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
   );
 
   const displayTitle = title.trim() || "未命名篇章";
-  const charCount = useMemo(() => [...body].length, [body]);
+  const charCount = useMemo(() => [...body.replace(/\s/g, "")].length, [body]);
+  const progress = useMemo(() => Math.min((charCount / DAILY_GOAL) * 100, 100), [charCount]);
 
   const persist = useCallback(async () => {
     const cur = snap(title, body, tagsRaw, mood, location, template, diaryDate);
@@ -109,14 +131,54 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
         e.preventDefault();
         void persist();
       }
+      // 格式化快捷键
+      if ((e.ctrlKey || e.metaKey) && e.key === "b") {
+        e.preventDefault();
+        insertFormat("**");
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "i") {
+        e.preventDefault();
+        insertFormat("*");
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [persist]);
 
+  const insertFormat = useCallback((syntax: string, wrap = false) => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = body.slice(start, end);
+
+    let newText: string;
+    let newCursorPos: number;
+
+    if (wrap && selected) {
+      // 包裹选中文字
+      newText = body.slice(0, start) + syntax + selected + syntax + body.slice(end);
+      newCursorPos = end + syntax.length * 2;
+    } else if (wrap) {
+      // 插入配对符号，光标放中间
+      newText = body.slice(0, start) + syntax + syntax + body.slice(end);
+      newCursorPos = start + syntax.length;
+    } else {
+      // 在行首插入
+      const lineStart = body.lastIndexOf("\n", start - 1) + 1;
+      newText = body.slice(0, lineStart) + syntax + body.slice(lineStart);
+      newCursorPos = start + syntax.length;
+    }
+
+    setBody(newText);
+    setTimeout(() => {
+      textarea.focus();
+      textarea.setSelectionRange(newCursorPos, newCursorPos);
+    }, 0);
+  }, [body]);
+
   async function handleDelete() {
-    const msg = `确定删除「${displayTitle}」？\n删除后无法恢复，文件会从本机移除。`;
-    if (!window.confirm(msg)) return;
     const res = await fetch(`/api/entries/${initial.id}`, { method: "DELETE" });
     if (res.ok) router.push("/");
     else setSaveState("error");
@@ -140,9 +202,12 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
           ? "保存失败，请确认应用仍在运行"
           : "停顿约 1 秒自动保存";
 
+  const progressColor =
+    progress >= 100 ? "bg-emerald-500" : progress >= 50 ? "bg-amber-400" : "bg-accent";
+
   return (
     <div className={focusMode ? "fixed inset-0 z-30 overflow-auto bg-paper-0 p-4 sm:p-8" : ""}>
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto">
         <div
           className={`mb-6 flex flex-col gap-4 sm:-mx-1 sm:flex-row sm:items-center sm:justify-between ${
             focusMode ? "" : "sticky top-0 z-20 -mx-4 border-b border-line/60 bg-paper-0/90 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-xl sm:border sm:px-4"
@@ -178,7 +243,7 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
             </button>
             <button
               type="button"
-              onClick={handleDelete}
+              onClick={() => setShowDeleteConfirm(true)}
               className="rounded-full px-3 py-1.5 text-xs text-red-800/90 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
             >
               删除本篇
@@ -186,9 +251,7 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
           </div>
         </div>
 
-        <p className="mb-4 text-xs text-ink-faint">提示：按 ⌘S（Mac）或 Ctrl+S（Windows）可立即保存，不必等自动保存。</p>
-
-        <div className="paper-card p-5 sm:p-8">
+        <div className={`paper-card p-5 sm:p-8 ${focusMode ? "" : "max-w-3xl mx-auto"}`}>
           <label className="sr-only" htmlFor="entry-title">
             标题
           </label>
@@ -196,10 +259,23 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
             id="entry-title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="给这一篇起个名字…"
+            placeholder="标题（选填）"
             className="mb-2 w-full border-0 bg-transparent font-serif text-2xl font-semibold text-ink outline-none placeholder:text-ink-faint sm:text-3xl"
           />
-          <p className="mb-3 text-xs text-ink-faint">正文支持 Markdown，下方可切换预览。</p>
+
+          {/* 进度条 */}
+          <div className="mb-4 flex items-center gap-3">
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-paper-2">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${progressColor}`}
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            <span className="shrink-0 text-xs text-ink-muted">
+              {charCount} / {DAILY_GOAL} 字
+            </span>
+          </div>
+
           <p className="mb-6 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-faint">
             <span>
               创建于{" "}
@@ -214,13 +290,13 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
           <details className="group mb-6 rounded-xl border border-line/80 bg-paper-0/50 open:bg-paper-0" open>
             <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-ink-muted transition hover:text-ink [&::-webkit-details-marker]:hidden">
               <span className="inline-flex w-full items-center justify-between gap-2">
-                <span>本篇信息</span>
+                <span>更多设置</span>
                 <span className="text-xs font-normal text-ink-faint group-open:rotate-180">▼</span>
               </span>
             </summary>
             <div className="grid gap-3 border-t border-line/60 px-4 pb-4 pt-2 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <Field label="手记日期" hint="时间轴与日历按此日期归类；默认当天">
+                <Field label="日期" hint="属于哪一天？">
                   <input
                     type="date"
                     value={diaryDate}
@@ -229,25 +305,25 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
                   />
                 </Field>
               </div>
-              <Field label="标签" hint="多个用中文或英文逗号分隔">
+              <Field label="标签" hint="用逗号分隔">
                 <input
                   value={tagsRaw}
                   onChange={(e) => setTagsRaw(e.target.value)}
                   className="field-input"
-                  placeholder="如：春、京都、独自旅行"
+                  placeholder="比如：早餐、读书、灵感"
                 />
               </Field>
               <div className="sm:col-span-2">
-                <Field label="心情 · 天气" hint="多色系、偏情绪暗示；点色块见名称，可不选">
+                <Field label="心情 · 天气" hint="点色块见情绪释义">
                   <MoodColorPicker value={mood} onChange={setMood} />
                 </Field>
               </div>
-              <Field label="地点" hint="可空">
+              <Field label="地点" hint="选填">
                 <input
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   className="field-input"
-                  placeholder="如：家里、高铁上、某家咖啡馆"
+                  placeholder="比如：家里、星巴克、地铁上"
                 />
               </Field>
               <Field label="手记类型" hint="仅作分类，可随时改">
@@ -270,6 +346,7 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
             {(
               [
                 ["edit", "编辑"],
+                ["split", "分屏"],
                 ["preview", "预览"],
               ] as const
             ).map(([k, lab]) => (
@@ -277,10 +354,10 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
                 key={k}
                 type="button"
                 role="tab"
-                aria-selected={tab === k}
-                onClick={() => setTab(k)}
+                aria-selected={viewMode === k}
+                onClick={() => setViewMode(k)}
                 className={`min-h-[44px] flex-1 rounded-full py-2.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                  tab === k ? "bg-ink text-paper-0 shadow-sm" : "text-ink-muted hover:text-ink"
+                  viewMode === k ? "bg-ink text-paper-0 shadow-sm" : "text-ink-muted hover:text-ink"
                 }`}
               >
                 {lab}
@@ -288,31 +365,128 @@ export function EntryEditor({ initial }: { initial: EntryDetail }) {
             ))}
           </div>
 
-          {tab === "edit" ? (
+          {viewMode === "edit" ? (
             <div>
-              <label className="sr-only" htmlFor="entry-body">
-                正文 Markdown
-              </label>
+              {/* 工具栏 */}
+              <div className="mb-2 flex flex-wrap gap-1 rounded-lg bg-paper-1 p-2">
+                {TOOLBAR_ITEMS.map((item, idx) =>
+                  item.type === "divider" ? (
+                    <div key={idx} className="mx-1 h-6 w-px bg-line" />
+                  ) : (
+                    <button
+                      key={item.label}
+                      type="button"
+                      title={item.hint || item.label}
+                      onClick={() => insertFormat(item.syntax, item.wrap)}
+                      className="size-8 rounded flex items-center justify-center text-sm font-medium text-ink-muted transition hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      {item.icon}
+                    </button>
+                  )
+                )}
+              </div>
+
               <textarea
-                id="entry-body"
+                ref={textareaRef}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 spellCheck={false}
-                className="mt-1 min-h-[50vh] w-full resize-y rounded-xl border border-line bg-paper-0/80 p-4 font-mono text-[14px] leading-relaxed text-ink outline-none ring-accent/30 focus:ring-2"
-                placeholder="从这里开始写…… 支持 **加粗**、列表、链接等 Markdown 语法。"
+                className="mt-1 min-h-[60vh] w-full resize-none rounded-xl border border-line bg-paper-0/80 p-4 font-mono text-[14px] leading-relaxed text-ink outline-none ring-accent/30 focus:ring-2"
+                placeholder="今天想写点什么？"
               />
-              <p className="mt-2 text-right text-xs text-ink-faint" aria-live="polite">
-                约 {charCount} 字 · 停顿输入后自动保存
-              </p>
+              <div className="mt-2 flex items-center justify-between">
+                <span className="text-xs text-ink-faint" aria-live="polite">
+                  {charCount > 0 ? `已写 ${charCount} 字` : '开始写吧'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void persist();
+                    router.push("/");
+                  }}
+                  className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+                >
+                  写完啦
+                </button>
+              </div>
+            </div>
+          ) : viewMode === "split" ? (
+            <div className="flex gap-4">
+              {/* 编辑区 */}
+              <div className="flex-1 min-w-0">
+                {/* 工具栏 */}
+                <div className="mb-2 flex flex-wrap gap-1 rounded-lg bg-paper-1 p-2">
+                  {TOOLBAR_ITEMS.map((item, idx) =>
+                    item.type === "divider" ? (
+                      <div key={idx} className="mx-1 h-6 w-px bg-line" />
+                    ) : (
+                      <button
+                        key={item.label}
+                        type="button"
+                        title={item.hint || item.label}
+                        onClick={() => insertFormat(item.syntax, item.wrap)}
+                        className="size-8 rounded flex items-center justify-center text-sm font-medium text-ink-muted transition hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        {item.icon}
+                      </button>
+                    )
+                  )}
+                </div>
+                <textarea
+                  ref={textareaRef}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  spellCheck={false}
+                  className="min-h-[60vh] w-full resize-none rounded-xl border border-line bg-paper-0/80 p-4 font-mono text-[14px] leading-relaxed text-ink outline-none ring-accent/30 focus:ring-2"
+                  placeholder="今天想写点什么？"
+                />
+              </div>
+
+              {/* 预览区 */}
+              <div className="hidden md:block flex-1 min-w-0 rounded-xl border border-dashed border-line bg-paper-0/50 p-4">
+                {body.trim() ? <MarkdownBody markdown={body} /> : (
+                  <p className="text-center text-ink-faint py-8">预览区域</p>
+                )}
+              </div>
             </div>
           ) : (
-            <div className="min-h-[50vh] rounded-xl border border-dashed border-line bg-paper-0/50 p-4 sm:p-6">
-              <p className="mb-4 text-xs text-ink-faint">以下为渲染效果，与导出阅读体验接近。</p>
-              <MarkdownBody markdown={body} />
+            <div className="rounded-xl border border-dashed border-line bg-paper-0/50 p-4 sm:p-6">
+              {body.trim() ? <MarkdownBody markdown={body} /> : (
+                <p className="text-center text-ink-faint py-8">预览区域</p>
+              )}
+            </div>
+          )}
+
+          {viewMode !== "edit" && (
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  void persist();
+                  router.push("/");
+                }}
+                className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+              >
+                写完啦
+              </button>
             </div>
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        title={`删除「${displayTitle}」？`}
+        message="删除后无法恢复，文件会从本机移除。"
+        confirmText="删除"
+        cancelText="取消"
+        danger
+        onConfirm={() => {
+          setShowDeleteConfirm(false);
+          void handleDelete();
+        }}
+        onCancel={() => setShowDeleteConfirm(false)}
+      />
     </div>
   );
 }

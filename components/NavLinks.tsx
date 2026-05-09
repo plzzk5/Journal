@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const routes = [
-  { href: "/", label: "工作台", prefix: "/" },
-  { href: "/calendar", label: "日历", prefix: "/calendar" },
+  { href: "/", label: "首页", prefix: "/" },
+  { href: "/calendar", label: "历年足迹", prefix: "/calendar" },
 ];
 
 function isActive(pathname: string, href: string, prefix: string) {

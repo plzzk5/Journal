@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getEntry, removeEntry, saveEntry } from "@/lib/entries";
+import { getEntry, removeEntry, restoreEntry, permanentlyDelete } from "@/lib/entries";
 import type { EntryTemplate } from "@/lib/types";
 
 type Ctx = { params: { id: string } };
@@ -25,6 +25,11 @@ export async function PUT(req: Request, ctx: Ctx) {
   if (typeof body.body !== "string") {
     return NextResponse.json({ error: "body required" }, { status: 400 });
   }
+
+  // 尝试恢复（如果文件在回收站中）
+  await restoreEntry(id);
+
+  const { saveEntry } = await import("@/lib/entries");
   const saved = await saveEntry(id, {
     title: body.title,
     tags: body.tags,
@@ -40,7 +45,22 @@ export async function PUT(req: Request, ctx: Ctx) {
 
 export async function DELETE(_: Request, ctx: Ctx) {
   const { id } = ctx.params;
+  const action = _.url.split("?action=")[1];
+
+  if (action === "restore") {
+    const ok = await restoreEntry(id);
+    if (!ok) return NextResponse.json({ error: "not found" }, { status: 404 });
+    return NextResponse.json({ ok: true, restored: true });
+  }
+
+  if (action === "permanent") {
+    const ok = await permanentlyDelete(id);
+    if (!ok) return NextResponse.json({ error: "not found" }, { status: 404 });
+    return NextResponse.json({ ok: true, permanentlyDeleted: true });
+  }
+
+  // 默认移到回收站
   const ok = await removeEntry(id);
   if (!ok) return NextResponse.json({ error: "not found" }, { status: 404 });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, trashed: true });
 }

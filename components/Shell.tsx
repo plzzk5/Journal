@@ -39,6 +39,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
             下的 <span className="text-ink-muted">.md</span> 文件，可随时用编辑器备份。
           </p>
           <p className="text-[11px]">编辑页会在你停顿输入约一秒后自动保存，无需反复点击保存。</p>
+          <p className="text-[11px]">
+            <Link href="/trash" className="underline underline-offset-2 hover:text-ink-muted">回收站</Link> · 删除的篇章保留 7 天
+          </p>
         </div>
       </footer>
     </div>

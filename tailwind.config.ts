@@ -20,15 +20,15 @@ export default {
       },
       fontFamily: {
         sans: [
-          "ui-sans-serif",
-          "system-ui",
+          '"Microsoft YaHei"',
           '"PingFang SC"',
           '"Hiragino Sans GB"',
-          '"Microsoft YaHei"',
           '"Noto Sans SC"',
+          "ui-sans-serif",
+          "system-ui",
           "sans-serif",
         ],
-        serif: ['ui-serif', '"Songti SC"', "SimSun", '"STSong"', "Georgia", "serif"],
+        serif: ['"Microsoft YaHei"', "Georgia", "serif"],
       },
       borderRadius: {
         card: "1rem",

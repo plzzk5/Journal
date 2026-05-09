@@ -1,13 +1,15 @@
 import matter from "gray-matter";
-import { mkdir, readdir, readFile, unlink, writeFile } from "fs/promises";
+import { mkdir, readdir, readFile, rename, unlink, writeFile, copyFile } from "fs/promises";
 import { join } from "path";
 import { isValidYMD, localDateKey } from "./dates";
 import type { EntryDetail, EntryFrontmatter, EntrySummary, EntryTemplate } from "./types";
 
 const ROOT = join(process.cwd(), "journal-data", "entries");
+const TRASH = join(process.cwd(), "journal-data", "trash");
+const TRASH_RETENTION_DAYS = 7;
 
-async function ensureDir() {
-  await mkdir(ROOT, { recursive: true });
+async function ensureDir(dir: string) {
+  await mkdir(dir, { recursive: true });
 }
 
 function q(s: string) {
@@ -77,7 +79,7 @@ function compareDiaryThenUpdated(a: EntrySummary, b: EntrySummary) {
 }
 
 export async function listEntries(): Promise<EntrySummary[]> {
-  await ensureDir();
+  await ensureDir(ROOT);
   const names = await readdir(ROOT);
   const md = names.filter((n) => n.endsWith(".md"));
   const items = await Promise.all(
@@ -94,7 +96,7 @@ export async function listEntries(): Promise<EntrySummary[]> {
 }
 
 export async function getEntry(id: string): Promise<EntryDetail | null> {
-  await ensureDir();
+  await ensureDir(ROOT);
   const safe = id.replace(/[^a-zA-Z0-9-]/g, "");
   if (safe !== id) return null;
   try {
@@ -114,7 +116,7 @@ const bodies: Record<EntryTemplate, string> = {
 };
 
 export async function createEntry(template: EntryTemplate = "daily"): Promise<EntryFrontmatter> {
-  await ensureDir();
+  await ensureDir(ROOT);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const day = localDateKey(new Date());
@@ -156,9 +158,129 @@ export async function saveEntry(
   return { ...next, body: patch.body };
 }
 
+// ============ 回收站功能 ============
+
+export type TrashItem = {
+  id: string;
+  title: string;
+  deletedAt: string;
+  diaryDate: string;
+  excerpt: string;
+};
+
+async function cleanExpiredTrash() {
+  await ensureDir(TRASH);
+  const names = await readdir(TRASH);
+  const md = names.filter((n) => n.endsWith(".md"));
+  const now = Date.now();
+
+  for (const name of md) {
+    const match = name.match(/^([^_]+)_(.+)\.md$/);
+    if (!match) continue;
+
+    const deletedAt = new Date(match[2]).getTime();
+    const daysSinceDeleted = (now - deletedAt) / (1000 * 60 * 60 * 24);
+
+    if (daysSinceDeleted > TRASH_RETENTION_DAYS) {
+      await unlink(join(TRASH, name));
+    }
+  }
+}
+
+export async function listTrash(): Promise<TrashItem[]> {
+  await cleanExpiredTrash();
+  await ensureDir(TRASH);
+  const names = await readdir(TRASH);
+  const md = names.filter((n) => n.endsWith(".md"));
+
+  const items: TrashItem[] = [];
+  for (const name of md) {
+    const match = name.match(/^([^_]+)_(.+)\.md$/);
+    if (!match) continue;
+
+    const id = match[1];
+    try {
+      const raw = await readFile(join(TRASH, name), "utf-8");
+      const { data, content } = matter(raw);
+      items.push({
+        id,
+        title: String(data.title ?? "无标题"),
+        deletedAt: match[2],
+        diaryDate: String(data.diaryDate ?? ""),
+        excerpt: excerpt(content.replace(/^\n+/, "")),
+      });
+    } catch {
+      // 跳过无效文件
+    }
+  }
+
+  // 按删除时间倒序
+  return items.sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
+}
+
 export async function removeEntry(id: string): Promise<boolean> {
   const cur = await getEntry(id);
   if (!cur) return false;
-  await unlink(join(ROOT, `${id}.md`));
+
+  // 移动到回收站
+  await ensureDir(TRASH);
+  const deletedAt = new Date().toISOString();
+  const trashFileName = `${id}_${deletedAt}.md`;
+  await rename(join(ROOT, `${id}.md`), join(TRASH, trashFileName));
+
+  // 清理过期文件
+  void cleanExpiredTrash();
+
+  return true;
+}
+
+export async function restoreEntry(id: string): Promise<boolean> {
+  await ensureDir(TRASH);
+  await ensureDir(ROOT);
+
+  const names = await readdir(TRASH);
+  const trashFile = names.find((n) => n.startsWith(`${id}_`));
+  if (!trashFile) return false;
+
+  // 如果目标文件已存在（可能被恢复后又删除了同名文件），生成新ID
+  let targetId = id;
+  try {
+    await readFile(join(ROOT, `${id}.md`), "utf-8");
+    // 文件已存在，生成新ID
+    targetId = crypto.randomUUID();
+  } catch {
+    // 文件不存在，可以直接恢复
+  }
+
+  await rename(join(TRASH, trashFile), join(ROOT, `${targetId}.md`));
+
+  // 如果ID变了，需要更新文件内容中的id
+  if (targetId !== id) {
+    const raw = await readFile(join(ROOT, `${targetId}.md`), "utf-8");
+    const { data, content } = matter(raw);
+    const fm = normalizeFm(data as Record<string, unknown>, targetId);
+    await writeFile(join(ROOT, `${targetId}.md`), serialize(fm, content.replace(/^\n+/, "")), "utf-8");
+  }
+
+  return true;
+}
+
+export async function emptyTrash(): Promise<void> {
+  await ensureDir(TRASH);
+  const names = await readdir(TRASH);
+  const md = names.filter((n) => n.endsWith(".md"));
+
+  for (const name of md) {
+    await unlink(join(TRASH, name));
+  }
+}
+
+export async function permanentlyDelete(id: string): Promise<boolean> {
+  await ensureDir(TRASH);
+  const names = await readdir(TRASH);
+  const trashFile = names.find((n) => n.startsWith(`${id}_`));
+  if (!trashFile) return false;
+
+  await unlink(join(TRASH, trashFile));
   return true;
 }
